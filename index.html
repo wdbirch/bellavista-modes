@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Bellavista Vent Modes</title>
+  <meta name="theme-color" content="#e91e63">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <style>
+    :root{--bg:#fafafa;--fg:#222;--muted:#666;--card:#fff;--border:#e6e6e6;--accent:#e91e63}
+    *{box-sizing:border-box}
+    body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--fg);}
+    header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--border);padding:12px 16px;z-index:10;display:flex;align-items:center;gap:10px}
+    h1{font-size:18px;margin:0}
+    header img{width:28px;height:28px}
+    .wrap{padding:16px;max-width:900px;margin:0 auto}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 2px 6px rgba(0,0,0,.04)}
+    label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+    select{width:100%;padding:10px;border:1px solid var(--border);border-radius:10px;background:#fff;font-size:16px}
+    .title{font-weight:700;font-size:16px;margin:0 0 6px 0}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#444}
+    .pill{display:inline-block;padding:2px 8px;border-radius:999px;background:#f4f4f4;border:1px solid var(--border);font-size:12px;margin-right:6px;margin-bottom:6px}
+    .muted{color:var(--muted);font-size:13px}
+    .foot{font-size:12px;color:var(--muted);text-align:center;margin-top:20px}
+    .grid{display:grid;grid-template-columns:1fr;gap:10px}
+    @media(min-width:720px){.grid{grid-template-columns:1fr 1fr}}
+  </style>
+</head>
+<body>
+<header>
+  <img src="icon-192.png" alt="icon"/>
+  <h1>Bellavista Vent Modes</h1>
+</header>
+<div class="wrap">
+  <div class="card">
+    <div class="title accent">Default ICU Starting Settings</div>
+    <div class="pill">PEEP: 5 cmH₂O</div>
+    <div class="pill">Tidal Volume: 500 mL</div>
+    <div class="pill">FiO₂: 40%</div>
+    <div class="pill">Mode: PRVC</div>
+  </div>
+  <div class="card">
+    <label for="mode">Select a Mode</label>
+    <select id="mode"></select>
+  </div>
+  <div id="info" class="grid"></div>
+  <div class="foot">Quick reference derived from the official User Manual for Bellavista 1000/1000e. Always defer to physician orders and full manual.</div>
+</div>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js');
+  });
+}
+
+const MODES = [
+  {code:"CPAP", name:"Continuous Positive Airway Pressure", does:"Continuous baseline pressure to keep alveoli open.", uses:"Sleep apnea, mild hypoxemia, cardiogenic pulmonary edema.", notes:"Baseline PEEP only; no machine breaths."},
+  {code:"nCPAP", name:"Nasal CPAP (neonates)", does:"Gentle distending pressure via nasal prongs.", uses:"NICU RDS, post-extubation support.", notes:"Requires compatible neonatal interface."},
+  {code:"nIPPV", name:"Nasal Intermittent Positive Pressure Ventilation", does:"Nasal support with intermittent positive pressure above CPAP.", uses:"Neonates needing more than nCPAP.", notes:"Neonatal mode with nasal interface."},
+  {code:"PCV", name:"Pressure Control Ventilation", does:"Fixed inspiratory pressure, time-cycled.", uses:"ARDS, low-compliance lungs; pressure-limited strategy.", notes:"Watch driving pressure & Ti."},
+  {code:"P-A/C", name:"Pressure Assist/Control", does:"Every breath (machine or patient-triggered) gets set pressure.", uses:"Weak effort with need to guarantee minimum support.", notes:"Set backup rate; adjust trigger."},
+  {code:"PC-SIMV", name:"Pressure-Controlled SIMV", does:"Set # of pressure breaths; spontaneous breaths between.", uses:"Weaning step, mixed control/support.", notes:"Often combine with PSV."},
+  {code:"PSV", name:"Pressure Support Ventilation", does:"Boosts spontaneous breaths with preset pressure.", uses:"Weaning, SBTs, overcoming tube/circuit load.", notes:"Set PEEP, PS, and apnea backup."},
+  {code:"S", name:"Spontaneous", does:"Patient breathes; ventilator monitors ± minimal support.", uses:"Near-extubation or assessment.", notes:"Ensure appropriate alarms."},
+  {code:"S/T", name:"Spontaneous/Timed", does:"Supports spontaneous breaths and adds backup rate.", uses:"COPD exacerbation, NMD with hypoventilation.", notes:"Similar to BiPAP with backup."},
+  {code:"T", name:"Timed", does:"Fully time-cycled mandatory breaths.", uses:"Paralyzed or apneic patients under full control.", notes:"Set RR, Ti, PEEP/Pinsp or Vt depending."},
+  {code:"beLevel", name:"Biphasic with optional support", does:"Alternates between two CPAP levels; spontaneous at both.", uses:"Recruitment + support when not using APRV.", notes:"Adjust high/low pressures and times."},
+  {code:"APRV", name:"Airway Pressure Release Ventilation", does:"Prolonged high pressure with brief releases.", uses:"ARDS rescue, oxygenation with lung protection.", notes:"Set Phigh, Plow, Thigh, Tlow carefully."},
+  {code:"VCV", name:"Volume Control Ventilation", does:"Delivers fixed tidal volume; pressure varies.", uses:"Stable mechanics; ensures Vt in each breath.", notes:"Monitor peak/plateau pressures."},
+  {code:"V-A/C", name:"Volume Assist/Control", does:"Every breath gets set tidal volume (patient or machine-triggered).", uses:"Ensures minimum minute ventilation.", notes:"Set RR and Vt; watch auto-triggering."},
+  {code:"VC-SIMV", name:"Volume-Controlled SIMV", does:"Set # of volume breaths; spontaneous in between.", uses:"Classic weaning with volume guarantees.", notes:"Consider PSV on spontaneous breaths."},
+  {code:"AVM", name:"Adaptive Ventilation Mode", does:"Closed-loop adjusts to meet target minute ventilation with minimal WOB.", uses:"Smart balancing of control and support.", notes:"Confirm target MV and boundaries."},
+  {code:"HFOT", name:"High-Flow Oxygen Therapy", does:"Warmed, humidified high-flow O₂ via nasal cannula.", uses:"Hypoxemic respiratory failure, post-extubation, comfort.", notes:"Not a ventilation mode; set flow & FiO₂."}
+];
+
+const modeSelect = document.getElementById('mode');
+const info = document.getElementById('info');
+
+function option(label, value){
+  const o = document.createElement('option');
+  o.textContent = label;
+  o.value = value;
+  return o;
+}
+
+function card(title, content){
+  const c = document.createElement('div');
+  c.className = 'card';
+  const t = document.createElement('div');
+  t.className = 'title';
+  t.textContent = title;
+  const p = document.createElement('div');
+  p.innerHTML = content;
+  c.appendChild(t);
+  c.appendChild(p);
+  return c;
+}
+
+function render(mode){
+  info.innerHTML = '';
+  if(!mode) return;
+  const m = MODES.find(x => x.code === mode);
+  if(!m) return;
+  info.appendChild(card('Mode', `<span class="mono">${m.code}</span> — ${m.name}`));
+  info.appendChild(card('What it does', m.does));
+  info.appendChild(card('Typical uses', m.uses));
+  info.appendChild(card('Notes', m.notes));
+  info.appendChild(card('Reminders', `
+    <div class="pill">Set alarms</div>
+    <div class="pill">Confirm apnea backup</div>
+    <div class="pill">Check circuit type</div>
+    <div class="pill">Verify FiO₂ source</div>
+  `));
+}
+
+function init(){
+  MODES.forEach(m => modeSelect.appendChild(option(`${m.code} — ${m.name}`, m.code)));
+  modeSelect.addEventListener('change', e => render(e.target.value));
+  render(MODES[0].code);
+}
+init();
+</script>
+</body>
+</html>
